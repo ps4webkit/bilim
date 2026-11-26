@@ -1,0 +1,47 @@
+name: Build student Android APK
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create Android platform project
+        run: |
+          flutter create --platforms=android --org kz.bilimai --project-name bilimai_student build_student
+          cp android_student/pubspec.yaml build_student/pubspec.yaml
+          cp android_student/lib/main.dart build_student/lib/main.dart
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('build_student/android/app/src/main/AndroidManifest.xml')
+          content = p.read_text()
+          content = content.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          p.write_text(content)
+          PY
+      - name: Check Supabase configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo 'Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in repository Actions secrets.'
+            exit 1
+          fi
+      - name: Resolve packages and build debug APK
+        working-directory: build_student
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter pub get
+          flutter build apk --debug --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Downloadable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilimai-student-debug-apk
+          path: build_student/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
