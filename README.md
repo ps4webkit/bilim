@@ -22,3 +22,7 @@
 ## Вторая часть проекта
 
 См. `SETUP.md`: настройка GitHub, Netlify, Supabase и сборка тестового Android APK через GitHub Actions. `android_student/` содержит исходники Flutter-клиента, `supabase/` — SQL для реальной базы с ролями и RLS. Веб-интерфейс `dist/` ещё не подключён к базе и продолжает работать как отдельная локальная демонстрация.
+
+## Общий рабочий кабинет
+
+Текущий `dist/index.html` подключён к Supabase через `dist/config.js`; вход преподавателя, материалы, задания и результаты берутся из тех же таблиц, что Android-клиент. Перед входом выполните `supabase/003_web_cabinet.sql` и опубликуйте Edge Function `create-student` по инструкции `CLOUD_SETUP.md`. Старый локальный пример находится в `dist/demo.html`.
