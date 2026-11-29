@@ -27,9 +27,9 @@ returning p.full_name, p.role;
 В Supabase откройте **Edge Functions → Deploy a new function → Via Editor**:
 
 1. Создайте функцию с именем `manage-accounts`, замените код содержимым `supabase/functions/manage-accounts/index.ts` и опубликуйте.
-2. В настройках **этой функции** выключите проверку **Verify JWT** на шлюзе. Код самостоятельно проверяет токен пользователя через Supabase Auth и роль в таблице `profiles`. Это нужно для publishable key нового типа. Не убирайте проверку токена из кода.
+2. Оставьте **Verify JWT включённой** (значение по умолчанию). Веб-кабинет передаёт токен вошедшего пользователя в `Authorization`, а публичный ключ проекта — в `apikey`. Код функции дополнительно проверяет пользователя через Supabase Auth и его роль в `profiles`.
 3. Если будете использовать генерацию с ИИ, получите API-ключ DeepSeek и в **Edge Functions → Secrets** добавьте `DEEPSEEK_API_KEY` со своим значением. Никогда не вставляйте его в GitHub, сайт или APK.
-4. Создайте вторую функцию `generate-assignment` из `supabase/functions/generate-assignment/index.ts`, опубликуйте и так же выключите шлюзовую **Verify JWT**. Без ключа кнопка ИИ сообщит, что функция ещё не настроена; ручной конструктор продолжит работать.
+4. Создайте вторую функцию `generate-assignment` из `supabase/functions/generate-assignment/index.ts`, опубликуйте и также оставьте **Verify JWT включённой**. Без ключа кнопка ИИ сообщит, что функция ещё не настроена; ручной конструктор продолжит работать.
 
 `SUPABASE_URL` и `SUPABASE_SERVICE_ROLE_KEY` обычно доступны Edge Functions как встроенные переменные проекта. Секретный service role ключ должен оставаться **только на сервере**. Уже опубликованная ранее `create-student` может остаться; новый кабинет использует `manage-accounts`.
 
