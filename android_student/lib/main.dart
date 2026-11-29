@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'student_portal.dart';
 
 const projectUrl = String.fromEnvironment('SUPABASE_URL');
 const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
-const navy = Color(0xFF10243E);
-const blue = Color(0xFF285BDA);
-const paper = Color(0xFFF5F7FB);
+const navy = Color(0xFF29166B);
+const blue = Color(0xFF542DB4);
+const paper = Color(0xFFF7F6FB);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,11 +77,10 @@ class _LoginPageState extends State<LoginPage> {
       child: SingleChildScrollView(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 430),
         child: Padding(padding: const EdgeInsets.all(24), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const CircleAvatar(radius: 26, backgroundColor: blue,
-              child: Text('B', style: TextStyle(color: Colors.white,fontSize: 25,fontWeight: FontWeight.bold))),
-          const SizedBox(height: 30), const Text('BilimAI College',
-              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800,color: navy)),
-          const SizedBox(height: 6), const Text('Личный кабинет студента',
+          const CollegeLogo(size: 75),
+          const SizedBox(height: 30), const Text('КГКП «Федоровский сельскохозяйственный колледж»',
+              style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800,color: navy)),
+          const SizedBox(height: 6), const Text('BilimAI College · кабинет студента',
               style: TextStyle(color: Color(0xFF74849C),fontSize: 16)),
           const SizedBox(height: 34), TextField(controller: email,
               keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(
@@ -104,6 +105,7 @@ class StudentHome extends StatefulWidget {
 }
 class _StudentHomeState extends State<StudentHome> {
   bool loading = true;
+  int currentTab = 0, unreadMessages = 0;
   String? error;
   Map<String,dynamic>? profile, studentGroup;
   List<Map<String,dynamic>> subjects = [], sections = [], tasks = [], reads = [], submissions = [];
@@ -113,12 +115,17 @@ class _StudentHomeState extends State<StudentHome> {
     if (mounted) setState(() { loading = true; error = null; });
     try {
       final uid = db.auth.currentUser!.id;
-      final p = Map<String,dynamic>.from(await db.from('profiles').select('id,full_name,role,group_id')
-          .eq('id',uid).single());
+      Map<String,dynamic> p;
+      try {p=Map<String,dynamic>.from(await db.from('profiles')
+          .select('id,full_name,role,group_id,login_name,avatar_path,active')
+          .eq('id',uid).single());}
+      catch (_) {p=Map<String,dynamic>.from(await db.from('profiles')
+          .select('id,full_name,role,group_id').eq('id',uid).single());}
+      if(p['active']==false){await db.auth.signOut();throw Exception('Учётная запись отключена');}
       if (p['role'] != 'student') throw Exception('Для этой учётной записи нужен кабинет преподавателя.');
       final gid = p['group_id'] as String?;
       final g = gid == null ? null : Map<String,dynamic>.from(
-          await db.from('groups').select('id,name').eq('id',gid).single());
+          await db.from('groups').select('id,name,owner_id,curator_id').eq('id',gid).single());
       final ss = gid == null ? <Map<String,dynamic>>[] : rows(await db.from('subjects')
           .select('id,name,group_id').eq('group_id',gid).order('name'));
       final sec = ss.isEmpty ? <Map<String,dynamic>>[] : rows(await db.from('sections')
@@ -130,8 +137,10 @@ class _StudentHomeState extends State<StudentHome> {
       final rr = rows(await db.from('task_reads').select('task_id').eq('student_id',uid));
       final aa = rows(await db.from('submissions').select('task_id,score,graded,submitted_at')
           .eq('student_id',uid));
+      int unread=0;try{final msgs=rows(await db.from('portal_messages')
+          .select('id').eq('recipient_id',uid).isFilter('read_at',null));unread=msgs.length;}catch(_){}
       if (mounted) setState(() {profile=p;studentGroup=g;subjects=ss;sections=sec;tasks=tt;
-        reads=rr;submissions=aa;loading=false;});
+        reads=rr;submissions=aa;unreadMessages=unread;loading=false;});
     } catch(e) { if(mounted) setState(() {error=e.toString(); loading=false;}); }
   }
   bool done(String tid) => submissions.any((x)=>x['task_id']==tid);
@@ -158,23 +167,20 @@ class _StudentHomeState extends State<StudentHome> {
     if (unread(id)) return const Chip(label: Text('● Новое'),backgroundColor: Color(0xFFEAF0FF));
     return const Chip(label: Text('Ожидает'));
   }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('BilimAI College'), actions: [
-        IconButton(tooltip:'Обновить',onPressed:load,icon:const Icon(Icons.refresh)),
-        IconButton(tooltip:'Выйти',onPressed:()=>db.auth.signOut(),icon:const Icon(Icons.logout)),
-      ]),
-      body: loading ? const Center(child:CircularProgressIndicator())
-          : error != null ? Center(child:Padding(padding: const EdgeInsets.all(24),
-              child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),
-                TextButton(onPressed:load,child:const Text('Повторить'))])))
-          : profile?['group_id']==null ? const Center(child: Text('Вас ещё не добавили в группу. Обратитесь к преподавателю.'))
-          : RefreshIndicator(onRefresh:load, child:ListView(padding:const EdgeInsets.all(18),children:[
-        Text('Здравствуйте, ${profile?['full_name'] ?? ''}',style:const TextStyle(
-            fontSize:25,fontWeight:FontWeight.w800,color:navy)),
-        const SizedBox(height:5),Text('Группа ${studentGroup?['name'] ?? ''} · ${subjects.length} предмета',
-            style:const TextStyle(color:Color(0xFF75849C))),
-        const SizedBox(height:20),...subjects.map((s){
+  Widget learning(BuildContext context) => RefreshIndicator(onRefresh:load,
+      child:ListView(padding:const EdgeInsets.all(18),children:[
+        Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(
+          gradient:const LinearGradient(colors:[navy,Color(0xFF55389C)]),
+          borderRadius:BorderRadius.circular(20)),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Здравствуйте, ${profile?['full_name'] ?? ''}',
+                style:const TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.bold)),
+            const SizedBox(height:6),Text('Группа ${studentGroup?['name'] ?? ''} · ${subjects.length} предметов',
+                style:const TextStyle(color:Color(0xFFE5DEFF))),
+            const SizedBox(height:13),const Text('Мои предметы и задания',
+                style:TextStyle(color:Color(0xFFFFD85B),fontWeight:FontWeight.bold)),
+          ])),
+        const SizedBox(height:18),...subjects.map((s){
           final sec=sections.where((x)=>x['subject_id']==s['id']).toList();
           final subjectTasks=tasks.where((t)=>sec.any((x)=>x['id']==t['section_id'])).toList();
           final completed=subjectTasks.where((x)=>done(textOf(x,'id'))).length;
@@ -209,16 +215,49 @@ class _StudentHomeState extends State<StudentHome> {
             })
           ])));
         })
-      ])));
+      ]));
+  @override
+  Widget build(BuildContext context) {
+    Widget body;
+    if(loading) body=const Center(child:CircularProgressIndicator());
+    else if(error!=null) body=Center(child:Padding(padding:const EdgeInsets.all(24),
+        child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!),
+          TextButton(onPressed:load,child:const Text('Повторить'))])));
+    else if(profile?['group_id']==null) body=const Center(
+        child:Text('Вас ещё не добавили в группу. Обратитесь к преподавателю.'));
+    else if(currentTab==1) body=StudentInbox(subjects:subjects,group:studentGroup??{},
+        onUnread:(count){if(mounted&&count!=unreadMessages)setState(()=>unreadMessages=count);});
+    else if(currentTab==2) body=StudentProfileView(
+        key:ValueKey(profile?['avatar_path']),profile:profile!,group:studentGroup??{},onSaved:load);
+    else body=learning(context);
+    return Scaffold(
+      appBar:AppBar(title:const Row(children:[CollegeLogo(size:37),SizedBox(width:10),
+          Expanded(child:Text('Федоровский колледж',style:TextStyle(fontSize:16)))]),actions:[
+        IconButton(tooltip:'Обновить',onPressed:load,icon:const Icon(Icons.refresh)),
+      ]),
+      body:body,
+      bottomNavigationBar:NavigationBar(selectedIndex:currentTab,onDestinationSelected:(i)=>
+          setState(()=>currentTab=i),destinations:[
+        const NavigationDestination(icon:Icon(Icons.school_outlined),selectedIcon:Icon(Icons.school),label:'Учёба'),
+        NavigationDestination(icon:Badge(isLabelVisible:unreadMessages>0,
+            label:Text('$unreadMessages'),child:const Icon(Icons.chat_bubble_outline)),label:'Сообщения'),
+        const NavigationDestination(icon:Icon(Icons.person_outline),selectedIcon:Icon(Icons.person),label:'Профиль'),
+      ]));
+  }
 }
 
 class MaterialPage extends StatelessWidget {
   final Map<String,dynamic> material;
   const MaterialPage({super.key,required this.material});
-  Future<void> openUrl(BuildContext context, String url) async {
-    final uri=Uri.tryParse(url);
+  Future<void> openUrl(BuildContext context, String source) async {
+    final uri=Uri.tryParse(source);
     if(uri==null || !['https','http'].contains(uri.scheme)) return;
-    if(!await launchUrl(uri,mode:LaunchMode.externalApplication) && context.mounted) {
+    final videoId=YoutubePlayerController.convertUrlToId(source);
+    if(videoId!=null){
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>CollegeVideoPage(videoId:videoId)));
+      return;
+    }
+    if(!await launchUrl(uri,mode:LaunchMode.inAppBrowserView) && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Не удалось открыть ссылку')));
     }
   }
@@ -227,17 +266,51 @@ class MaterialPage extends StatelessWidget {
       body:ListView(padding:const EdgeInsets.all(22),children:[
         Text(textOf(material,'title'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold,color:navy)),
         const SizedBox(height:17),SelectableText(textOf(material,'body'),style:const TextStyle(fontSize:16,height:1.65)),
-        if (textOf(material,'source_url').isNotEmpty) TextButton.icon(
+        if (textOf(material,'source_url').isNotEmpty) Padding(
+            padding:const EdgeInsets.only(top:18),child:FilledButton.icon(
             onPressed:()=>openUrl(context,textOf(material,'source_url')),
-            icon:const Icon(Icons.open_in_new),label:const Text('Открыть источник')),
-        if (textOf(material,'file_path').isNotEmpty) TextButton.icon(
-            onPressed:() async { try {final url=await db.storage.from('course-files')
-                .createSignedUrl(textOf(material,'file_path'),60);
-              if(context.mounted) await openUrl(context,url);
-            } catch (_) {if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content:Text('Файл недоступен')));}},
-            icon:const Icon(Icons.download_outlined),label:const Text('Открыть прикреплённый файл')),
+            icon:Icon(YoutubePlayerController.convertUrlToId(textOf(material,'source_url'))!=null
+                ?Icons.play_circle:Icons.open_in_new),
+            label:Text(YoutubePlayerController.convertUrlToId(textOf(material,'source_url'))!=null
+                ?'Смотреть видео в приложении':'Открыть источник'))),
+        if (textOf(material,'file_path').isNotEmpty) Padding(
+            padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(
+            onPressed:()=>openCollegeFile(context,textOf(material,'file_path')),
+            icon:const Icon(Icons.description_outlined),label:const Text('Открыть учебный файл'))),
+        if (textOf(material,'file_path').toLowerCase().endsWith('.pptx') ||
+            textOf(material,'file_path').toLowerCase().endsWith('.docx'))
+          const Padding(padding:EdgeInsets.only(top:8),child:Text(
+              'Чтобы читать презентацию или документ прямо в приложении, попросите преподавателя прикрепить PDF.',
+              style:TextStyle(color:Colors.black54))),
       ]));
+}
+
+class CollegeVideoPage extends StatefulWidget {
+  final String videoId;
+  const CollegeVideoPage({super.key,required this.videoId});
+  @override
+  State<CollegeVideoPage> createState()=>_CollegeVideoPageState();
+}
+class _CollegeVideoPageState extends State<CollegeVideoPage> {
+  late final YoutubePlayerController controller;
+  @override
+  void initState(){super.initState();controller=YoutubePlayerController.fromVideoId(
+      videoId:widget.videoId,autoPlay:false,params:const YoutubePlayerParams());}
+  @override
+  void dispose(){controller.close();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Учебное видео')),
+      body:Center(child:SingleChildScrollView(child:Column(children:[
+        YoutubePlayer(controller:controller,builder:(context,player,controller)=>Column(children:[
+          player,
+          Padding(padding:const EdgeInsets.all(14),child:Row(children:[
+            IconButton(onPressed:controller.playVideo,icon:const Icon(Icons.play_arrow)),
+            IconButton(onPressed:controller.pauseVideo,icon:const Icon(Icons.pause)),
+            const Spacer(),const FullscreenButton(),
+          ])),
+        ])),
+        const Padding(padding:EdgeInsets.all(20),child:Text('Видео открыто внутри приложения. Для полного экрана нажмите ⛶.')),
+      ]))));
 }
 
 class TaskPage extends StatefulWidget {

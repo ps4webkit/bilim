@@ -1,0 +1,70 @@
+:root{--navy:#21135c;--navy2:#301b77;--blue:#542db4;--blue2:#f1edff;--ink:#231d39;--bg:#f7f6fb;--line:#e9e5f2;--shadow:0 14px 40px rgba(37,20,83,.06)}
+.sidebar{width:292px;background:linear-gradient(180deg,#21135c,#2b1b70 63%,#201454);padding-top:22px}
+.sidebar .brand{align-items:center;padding:0 7px 23px;gap:12px}
+.college-logo{width:53px;height:53px;object-fit:contain;background:#fff;border-radius:50%;padding:3px;flex:none;box-shadow:0 4px 16px #10073b55}
+.brand strong{display:block;font-size:12px;line-height:1.28;letter-spacing:0;max-width:188px}
+.brand small{font-size:9px;letter-spacing:.35px;line-height:1.3;margin-top:5px;color:#d6cafa}
+.auth-left .brand{padding:0;align-items:center}
+.auth-left .college-logo{width:72px;height:72px;padding:4px}
+.auth-left .brand strong{font-size:17px;max-width:280px}
+.auth-left .brand small{font-size:11px}
+.auth-left{background:radial-gradient(circle at 17% 15%,#513499 0%,#29166a 49%,#1c1253 100%)}
+.brand:focus-visible,.nav-btn:focus-visible,.cloud-chat-button:focus-visible{outline:2px solid #ffd156;outline-offset:3px}
+.nav-btn:hover,.nav-btn.active{background:#ffffff22}
+.nav-btn.active{box-shadow:inset 3px 0 #ffcb37}
+.btn.primary{background:#542db4;box-shadow:0 5px 12px #542db422}
+.btn.primary:hover{background:#3f2492}
+.btn.soft{background:#f0eaff;color:#5030a2}
+.eyebrow{color:#6a45bd}
+.course-icon,.stat-icon{background:#f2edff;color:#6041b2}
+.page-title{color:#261948}
+.profile-mini{cursor:pointer;border-radius:9px;padding:6px 2px}
+.profile-mini:hover{background:#ffffff19}
+.profile-mini strong{font-size:12px;line-height:1.2}
+.profile-mini small{font-size:10px}
+.top-actions{position:relative}
+.cloud-profile-trigger{background:transparent;border:0;padding:0;display:grid;place-items:center}
+.cloud-profile-menu{position:absolute;right:0;top:48px;z-index:15;background:white;padding:12px;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:12px;display:grid;gap:6px;min-width:158px}
+.cloud-unread{position:absolute;transform:translate(-5px,-12px);background:#bf405a;color:#fff;font-size:10px;padding:1px 5px;border-radius:50px}
+.cloud-search{max-width:360px;width:100%;min-width:230px}
+.cloud-table-actions{display:flex;gap:6px}
+.cloud-folder{border-left:1px solid #e4dbf4;margin:5px 0 5px 10px;padding-left:10px}
+.cloud-folder summary{cursor:pointer;color:#342652;font-size:13px;font-weight:800;padding:8px 5px;border-radius:8px}
+.cloud-folder summary:hover{background:#f5f1ff}
+.cloud-folder summary span:last-child{float:right;color:#7a62b9;font-size:11px}
+.cloud-folder.nested summary{font-size:12px}
+.cloud-folder .tree-row{font-size:11px;padding:7px 8px}
+.cloud-announcement{border:1px solid #f0dda4;border-left:4px solid #e0ae32;border-radius:12px;background:#fff9e8;padding:15px 19px;margin-bottom:12px}
+.cloud-announcement strong{display:block;color:#694914}
+.cloud-announcement span{font-size:11px;color:#957c4b}
+.cloud-announcement p{margin:7px 0 0;white-space:pre-wrap}
+.cloud-priority{color:#a76c0e}
+.cloud-chat-widget{position:fixed;right:23px;bottom:22px;z-index:18}
+.cloud-chat-button{border:0;background:#402183;color:white;padding:12px 18px;border-radius:100px;box-shadow:0 12px 26px #1c14486b;font-weight:800}
+.cloud-chat-button b{border-radius:30px;background:#f8c835;color:#231448;padding:2px 6px;margin-left:5px}
+.cloud-chat-pane{background:white;border:1px solid #e9e3f3;border-radius:15px;width:min(370px,calc(100vw - 35px));box-shadow:0 20px 55px #24185144;overflow:hidden}
+.cloud-chat-head{display:flex;justify-content:space-between;align-items:center;background:#2b1b70;color:#fff;padding:15px}
+.cloud-chat-head .btn{background:#ffffff22;color:#fff;border:0}
+.cloud-chat-pane .cloud-message-list{max-height:355px;overflow:auto;padding:10px}
+.cloud-chat-foot{display:flex;gap:8px;border-top:1px solid var(--line);padding:12px}
+.cloud-message-list{display:grid;gap:9px}
+.cloud-message{width:100%;text-align:left;padding:12px 15px;border:1px solid #e9e3f2;border-radius:10px;background:#fff;color:#392c56}
+.cloud-message.new{border-color:#a98ce4;background:#f7f3ff}
+.cloud-message:hover{border-color:#9b7bd8}
+.cloud-message strong{font-size:13px}
+.cloud-message span{display:block;font-size:10px;color:#7c6c98}
+.cloud-message p{font-size:12px;color:#5a5069;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:5px 0 0}
+.cloud-recipients{max-height:170px;overflow:auto;display:grid;gap:4px;border:1px solid var(--line);border-radius:10px;padding:9px}
+.cloud-recipients label{display:flex;gap:8px;align-items:center;padding:7px;cursor:pointer}
+.cloud-recipients label:hover{background:#f7f3ff}
+.cloud-recipients input,.cloud-inline input{width:auto!important}
+.cloud-recipients small{margin-left:auto;color:#897b9d;font-size:10px}
+.cloud-recipients [hidden]{display:none}
+.cloud-inline{display:flex!important;align-items:center;gap:8px}
+.cloud-video{position:relative;width:100%;padding-bottom:56.25%;margin:18px 0;border-radius:12px;overflow:hidden;background:#1a123b}
+.cloud-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.theme-dark .cloud-chat-pane,.theme-dark .cloud-profile-menu,.theme-dark .cloud-message{background:#20304b;color:#eff2ff;border-color:#394566}
+.theme-dark .cloud-announcement{background:#3b3526;color:#fff2c5}
+.theme-dark .cloud-announcement p{color:#fff2c5}
+@media(max-width:990px){.sidebar{width:255px}.brand strong{font-size:10px}.college-logo{width:44px;height:44px}}
+@media(max-width:760px){.sidebar{width:100%;height:auto;position:relative}.sidebar .brand strong{font-size:12px}.cloud-chat-widget{right:12px;bottom:12px}.cloud-search{min-width:0}}

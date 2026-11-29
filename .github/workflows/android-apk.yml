@@ -1,5 +1,10 @@
 name: Build student Android APK
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'android_student/**'
+      - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 jobs:
   build:
@@ -14,13 +19,18 @@ jobs:
         run: |
           flutter create --platforms=android --org kz.bilimai --project-name bilimai_student build_student
           cp android_student/pubspec.yaml build_student/pubspec.yaml
-          cp android_student/lib/main.dart build_student/lib/main.dart
+          cp android_student/lib/*.dart build_student/lib/
+          mkdir -p build_student/assets
+          cp android_student/assets/* build_student/assets/
           python3 - <<'PY'
           from pathlib import Path
           p = Path('build_student/android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
           content = content.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
           p.write_text(content)
+          gradle = Path('build_student/android/app/build.gradle.kts')
+          if gradle.exists():
+              gradle.write_text(gradle.read_text().replace('minSdk = flutter.minSdkVersion', 'minSdk = 24'))
           PY
       - name: Check Supabase configuration
         env:

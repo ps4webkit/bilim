@@ -3,14 +3,19 @@ description: BilimAI College student Android application
 publish_to: none
 version: 0.1.0+1
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: '>=3.14.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
   supabase_flutter: ^2.0.0
   url_launcher: ^6.3.0
+  image_picker: ^1.2.4
+  pdfrx: ^3.2.0
+  youtube_player_flutter: ^11.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/college-logo.webp
