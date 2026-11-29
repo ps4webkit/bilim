@@ -24,10 +24,17 @@ Deno.serve(async (req) => {
   });
   const { data: signedIn, error: authError } = await admin.auth.getUser(token);
   if (authError || !signedIn.user) return reply(401, { error: 'Invalid session' });
-  const { data: actor } = await admin.from('profiles').select('role,active')
-    .eq('id', signedIn.user.id).single();
-  if (!actor?.active || !['teacher','admin'].includes(actor.role))
-    return reply(403, { error: 'Teacher role required' });
+  const { data: actor, error: profileError } = await admin.from('profiles')
+    .select('role,active').eq('id', signedIn.user.id).maybeSingle();
+  if (profileError) {
+    console.error('generate-assignment profile lookup failed:', profileError);
+    return reply(500, { error: 'Не удалось проверить роль пользователя: ' + profileError.message });
+  }
+  const account = signedIn.user.email || signedIn.user.id;
+  if (!actor) return reply(403, { error: 'Профиль для ' + account + ' не найден.' });
+  if (!actor.active) return reply(403, { error: 'Учётная запись ' + account + ' отключена.' });
+  if (!['teacher','admin'].includes(actor.role))
+    return reply(403, { error: 'Вход выполнен как ' + account + '. Текущая роль: ' + actor.role + '. Нужна роль teacher или admin.' });
   try {
     const input = await req.json();
     const sectionId = String(input.section_id||'');
