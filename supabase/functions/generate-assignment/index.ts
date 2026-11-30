@@ -43,17 +43,24 @@ Deno.serve(async (req) => {
     const count = Math.min(10, Math.max(2, Number(input.count)||5));
     if (!topic || !['quiz','text','checklist'].includes(kind))
       return reply(400, { error: 'Укажите тему и вид задания.' });
-    const { data: sec } = await admin.from('sections').select('id,name,subject_id')
-      .eq('id', sectionId).single();
-    if (!sec) return reply(404, { error: 'Раздел не найден' });
-    const { data: course } = await admin.from('subjects').select('id,name,group_id')
-      .eq('id', sec.subject_id).single();
-    const { data: group } = await admin.from('groups').select('owner_id')
-      .eq('id', course?.group_id).single();
-    const { data: assignment } = await admin.from('subject_teachers').select('teacher_id')
-      .eq('subject_id',course?.id).eq('teacher_id',signedIn.user.id).maybeSingle();
-    if (!course || (actor.role!=='admin' && group?.owner_id!==signedIn.user.id && !assignment))
-      return reply(403, { error: 'Предмет вам не назначен' });
+    const { data: sec, error: secError } = await admin.from('sections').select('id,name,subject_id')
+      .eq('id', sectionId).maybeSingle();
+    if (secError) return reply(500, { error: 'Не удалось прочитать раздел: ' + secError.message });
+    if (!sec) return reply(404, { error: 'Раздел не найден. Обновите страницу и выберите раздел снова.' });
+    const { data: course, error: courseError } = await admin.from('subjects').select('id,name,group_id')
+      .eq('id', sec.subject_id).maybeSingle();
+    if (courseError) return reply(500, { error: 'Не удалось прочитать предмет: ' + courseError.message });
+    if (!course) return reply(404, { error: 'Предмет раздела не найден' });
+    if (actor.role !== 'admin') {
+      const { data: group, error: groupError } = await admin.from('groups').select('owner_id')
+        .eq('id', course.group_id).maybeSingle();
+      if (groupError) return reply(500, { error: 'Не удалось прочитать группу: ' + groupError.message });
+      const { data: assignment, error: assignmentError } = await admin.from('subject_teachers').select('teacher_id')
+        .eq('subject_id', course.id).eq('teacher_id', signedIn.user.id).maybeSingle();
+      if (assignmentError) return reply(500, { error: 'Не удалось проверить назначение преподавателя: ' + assignmentError.message });
+      if (group?.owner_id !== signedIn.user.id && !assignment)
+        return reply(403, { error: 'Предмет вам не назначен' });
+    }
 
     const schema = kind==='quiz'
       ? '{ "title":"...", "instruction":"...", "questions":[{"prompt":"...","options":["...","...","..."],"correct_index":0}] }'

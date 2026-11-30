@@ -7,6 +7,11 @@ alter table public.profiles add column if not exists active boolean not null def
 alter table public.groups add column if not exists curator_id uuid references public.profiles(id) on delete set null;
 grant update(category,phone,position) on public.profiles to authenticated;
 
+-- Server functions read academic structure through the service role.
+grant select, update on public.profiles to service_role;
+grant select on public.sections, public.subjects, public.groups,
+ public.subject_teachers to service_role;
+
 -- Revoked accounts lose role-based access even while an old JWT is still valid.
 create or replace function public.my_role() returns text language sql stable security definer
  set search_path = '' as $$
