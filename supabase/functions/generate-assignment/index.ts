@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
       method:'POST',
       headers:{'Authorization':'Bearer '+deepseekKey,'Content-Type':'application/json'},
       body:JSON.stringify({
-        model:'deepseek-flash',
+        model:'deepseek-flash', thinking:{type:'disabled'},
         messages:[
           {role:'system',content:'Ты методист колледжа Казахстана. Ответь строго JSON по образцу: '+schema+
             '. Составь корректное учебное задание на русском языке. Не включай данные студентов. Для опасных производственных действий делай акцент на правилах безопасности. Правильные варианты распределяй случайно.'},
@@ -79,9 +79,22 @@ Deno.serve(async (req) => {
         ],
         response_format:{type:'json_object'}, max_tokens:3500, stream:false,
       }),
-      signal:AbortSignal.timeout(55000),
+      signal:AbortSignal.timeout(90000),
     });
-    if (!response.ok) return reply(502, { error: 'DeepSeek не ответил. Проверьте ключ и повторите позже.' });
+    if (!response.ok) {
+      let apiError: { error?: { message?: string } } | null = null;
+      try { apiError = await response.json(); } catch { /* Upstream may return non-JSON. */ }
+      const detail = String(apiError?.error?.message || '').trim().slice(0, 240);
+      const reason = ({
+        400:'Параметры запроса не приняты.',
+        401:'Авторизация API отклонена. Проверьте ключ в Edge Functions → Secrets.',
+        402:'На балансе API DeepSeek недостаточно средств.',
+        422:'Параметры запроса не поддерживаются.',
+        429:'Превышен лимит запросов. Повторите позже.',
+      } as Record<number,string>)[response.status] || 'Сервис временно недоступен.';
+      console.error('DeepSeek API error:', response.status, detail);
+      return reply(502, { error: `DeepSeek (HTTP ${response.status}): ${reason}${detail ? ' ' + detail : ''}` });
+    }
     const result = await response.json();
     if (result.choices?.[0]?.finish_reason==='length')
       return reply(502, { error: 'Ответ ИИ слишком длинный. Уменьшите количество вопросов.' });
@@ -112,6 +125,8 @@ Deno.serve(async (req) => {
     } else if(String(clean.instruction).length<20)throw new Error('Условие задания слишком короткое');
     return reply(200, { draft:clean });
   } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError'))
+      return reply(504, { error: 'DeepSeek не ответил за 90 секунд. Повторите запрос с меньшим числом вопросов.' });
     return reply(502, { error:'Не удалось подготовить черновик: '+(e instanceof Error?e.message:'Ошибка') });
   }
 });
