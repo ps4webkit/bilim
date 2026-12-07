@@ -3,7 +3,7 @@
   const api = window.BILIMAI_PORTAL;
   if (!api) return;
   const {state,request,rows,write,refresh,render,esc,btn,heading,empty,modal,close,
-    formField,formSelect,notice,group,subject,section,uid,encodePath,canManageGroup} = api;
+    formField,formSelect,notice,group,subject,section,uid,encodePath,canManageGroup,canTeachSubject} = api;
   const me = () => api.session()?.user?.id;
   const person = id => state.people.find(p => p.id === id) || state.students.find(p => p.id === id);
   const roleName = {teacher:'Преподаватели',student:'Студенты',admin:'Администрация'};
@@ -287,11 +287,12 @@
     return '';
   }
   function aiForm(){
-    if(!state.sections.length){notice('Сначала создайте предмет и раздел',true);return}
+    const allowed=state.sections.filter(sec=>canTeachSubject(subject(sec.subject_id)));
+    if(!allowed.length){notice('Администратор должен назначить вас преподавателем предмета в Учебной структуре.',true);return}
     modal('Создать задание с DeepSeek',
       `<p class="cloud-note">ИИ подготовит черновик. Перед публикацией проверьте формулировки и правильные ответы.</p>
       <form id="ai-form" class="cloud-form">
-      ${formSelect('Раздел (предмет / группа)','section_id',state.sections.map(sec=>({
+      ${formSelect('Раздел (предмет / группа)','section_id',allowed.map(sec=>({
         id:sec.id,name:(subject(sec.subject_id)?.name||'')+' / '+
           (group(subject(sec.subject_id)?.group_id)?.name||'')+' / '+sec.name
       })),state.tree?.kind==='section'?state.tree.id:'')}
