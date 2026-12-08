@@ -204,6 +204,8 @@
     });
   }
 function chatView(compact=false){
+ const chatWarning=state.syncWarnings.find(x=>x.startsWith('Чат не загружен:'));
+ if(chatWarning)return `<div class="cloud-alert chat-warning"><strong>Сообщения пока недоступны.</strong><p>${esc(chatWarning)}</p>${btn('Проверить снова','refresh','secondary sm')}</div>`;
  const people=contacts();const ids=new Set([...people.map(p=>p.id),...state.messages.map(m=>m.sender_id===me()?m.recipient_id:m.sender_id)]);
  const ordered=[...ids].filter(id=>id&&id!==me()).map(id=>{
    const p=person(id)||{id,full_name:'Сотрудник'};
@@ -236,7 +238,7 @@ async function sendChat(form){
   fileName=file.name.slice(0,120);filePath=me()+'/'+uid()+'/'+fileName.replace(/[^\w.\-а-яА-ЯёЁ]/g,'_');
   await request('/storage/v1/object/portal-chat-files/'+encodePath(filePath),{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
  }
- await request('/rest/v1/portal_messages',{method:'POST',body:{sender_id:me(),recipient_id:recipient,subject_id:null,body,file_path:filePath,file_name:fileName}});
+ await request('/rest/v1/portal_messages',{method:'POST',body:{sender_id:me(),recipient_id:recipient,subject_id:null,body,file_path:filePath,file_name:fileName},headers:{Prefer:'return=representation'}});
  state.chatTo=recipient;await refresh();notice('Сообщение отправлено');
 }
   function compose(){
@@ -269,7 +271,7 @@ async function sendChat(form){
       subject_id:v.subject_id||null,body:v.body?.trim()||'',file_path:filePath,file_name:fileName,
       is_announcement:v.announcement==='yes'}));
     if(!messages[0].body&&!filePath)throw new Error('Напишите текст или прикрепите документ');
-    await request('/rest/v1/portal_messages',{method:'POST',body:messages});
+    await request('/rest/v1/portal_messages',{method:'POST',body:messages,headers:{Prefer:'return=representation'}});
     close();await refresh();notice('Сообщение отправлено '+recipients.length+' адресатам');
   }
   async function showMessage(id){
@@ -395,7 +397,15 @@ async function sendChat(form){
       if(form.id==='message-form')await saveMessage(form,v);
        if(form.id==='chat-form')await sendChat(form);
       if(form.id==='ai-form')await generate(form,v);
-    }catch(error){openError(error);if(button)button.disabled=false}
+    }catch(error){
+      if(['chat-form','message-form'].includes(form.id)){
+        const message=error?.message||String(error);
+        let alert=form.querySelector('.chat-submit-error');
+        if(!alert){alert=document.createElement('p');alert.className='cloud-alert chat-submit-error';form.prepend(alert)}
+        alert.textContent='Сообщение не отправлено: '+message;
+      }else openError(error);
+      if(button)button.disabled=false;
+    }
   });
 })();
 

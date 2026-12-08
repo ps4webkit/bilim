@@ -13,7 +13,7 @@ const safeUrl=v=>{try{let u=new URL(v);return ['https:','http:'].includes(u.prot
 const nav=[['dashboard','Обзор','▦'],['structure','Учебная структура','▤'],['materials','Теория и материалы','▧'],['tasks','Задания','☷'],['students','Студенты','♙'],['analytics','Аналитика','◫'],['inbox','Сообщения','✉'],['admin','Администрирование','⚑'],['settings','Настройки','⚙']];
 const models={year:'academic_years',specialty:'specialties',group:'groups',subject:'subjects',section:'sections',material:'materials',task:'tasks'};
 let session=JSON.parse(localStorage.getItem('bilimai_cloud_session')||'null');
-let state={view:'dashboard',profile:null,years:[],specialties:[],groups:[],subjects:[],subjectTeachers:[],materials:[],tasks:[],sections:[],questions:[],keys:[],students:[],people:[],photoUrls:{},messages:[],submissions:[],tree:null,modal:null,theme:localStorage.getItem('bilimai_cloud_theme')||'light',busy:false,authTab:'login',msg:'',error:'',syncWarnings:[],groupFilter:'',taskFilter:'all',avatarUrl:'',pendingRole:false,accountTab:'teacher',accountQuery:'',chatOpen:false,chatRecipient:'',profileMenu:false,credentials:[]};
+let state={view:'dashboard',profile:null,years:[],specialties:[],groups:[],subjects:[],subjectTeachers:[],materials:[],tasks:[],sections:[],questions:[],keys:[],students:[],people:[],photoUrls:{},messages:[],submissions:[],tree:null,modal:null,theme:localStorage.getItem('bilimai_cloud_theme')||'light',busy:false,authTab:'login',msg:'',error:'',syncWarnings:[],groupFilter:'',trendGroup:'',taskFilter:'all',avatarUrl:'',pendingRole:false,accountTab:'teacher',accountQuery:'',chatOpen:false,chatRecipient:'',profileMenu:false,credentials:[]};
 function saveSession(s){session=s;if(s)localStorage.setItem('bilimai_cloud_session',JSON.stringify(s));else localStorage.removeItem('bilimai_cloud_session')}
 async function request(path,{method='GET',body,auth=true,headers={}}={}){
   if(auth)await ensureSession();
@@ -44,7 +44,7 @@ const section=id=>state.sections.find(x=>x.id===id);
 const task=id=>state.tasks.find(x=>x.id===id);
 const material=id=>state.materials.find(x=>x.id===id);
 const student=id=>state.students.find(x=>x.id===id);
-const subOfTask=t=>subject(section(t.section_id)?.subject_id);
+const subOfTask=t=>subject(section(t?.section_id)?.subject_id);
 const groupOfTask=t=>group(subOfTask(t)?.group_id);
 const canManageGroup=g=>g?.owner_id===session?.user?.id||g?.curator_id===session?.user?.id||state.profile?.role==='admin';
 const canTeachSubject=s=>!!s&&!!session&&(state.profile?.role==='admin'||group(s.group_id)?.owner_id===session.user.id||
@@ -122,6 +122,29 @@ function learningStats(stu,scope=state.tasks){
 function scoreRow(title,value,note=''){
  return `<div class="insight-row"><div class="insight-title"><strong>${esc(title)}</strong><span>${value==null?'Нет оценок':value+'%'}</span></div><div class="insight-track"><span style="width:${Math.min(100,Math.max(0,value||0))}%;background:${value==null?'#bcc3d1':value<60?'#d75a58':value<80?'#d69b34':'#2a9d71'}"></span></div>${note?`<small>${esc(note)}</small>`:''}</div>`;
 }
+function gradeTrend(attempts){
+ const daily=new Map();
+ for(const a of attempts){
+  if(!a.graded||a.score==null||!a.submitted_at)continue;
+  const date=a.submitted_at.slice(0,10),scores=daily.get(date)||[];
+  scores.push(Number(a.score));daily.set(date,scores);
+ }
+ const points=[...daily].sort(([a],[b])=>a.localeCompare(b)).slice(-12)
+  .map(([date,scores])=>({date,value:Math.round(scores.reduce((n,x)=>n+x,0)/scores.length),count:scores.length}));
+ if(!points.length)return '<p class="muted">График появится после первой оценённой работы.</p>';
+ const x=i=>50+(points.length===1?290:i*580/(points.length-1));
+ const y=value=>174-value*1.45;
+ const line=points.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ');
+ const area=line+` L${x(points.length-1).toFixed(1)} 174 L${x(0).toFixed(1)} 174 Z`;
+ const date=d=>new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+ return `<div class="trend-wrap"><svg class="trend-chart" viewBox="0 0 680 216" role="img" aria-label="Динамика средних оценок по датам">
+  <line x1="50" y1="29" x2="630" y2="29"/><line x1="50" y1="101.5" x2="630" y2="101.5"/><line x1="50" y1="174" x2="630" y2="174"/>
+  <text x="7" y="33">100%</text><text x="14" y="105">50%</text><text x="22" y="178">0%</text>
+  <path class="trend-fill" d="${area}"/><path class="trend-line" d="${line}"/>
+  ${points.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="5"><title>${esc(date(p.date))}: ${p.value}% · ${p.count} оценок</title></circle>`).join('')}
+  <text class="trend-date" x="50" y="207">${esc(date(points[0].date))}</text><text class="trend-date" x="630" y="207" text-anchor="end">${esc(date(points.at(-1).date))}</text>
+ </svg><p class="tiny muted">По оси времени — дата сдачи, по вертикали — средняя оценка за день. Учтены только проверенные работы${points.length===1?'; следующая оценка соединит точки линией':''}.</p></div>`;
+}
 function studentBreakdown(stu){
  const st=learningStats(stu);
  const sections=state.sections.filter(sec=>st.assigned.some(t=>t.section_id===sec.id));
@@ -168,8 +191,10 @@ function analytics(){
   .sort((a,b)=>(b.stats.average??-1)-(a.stats.average??-1));
  const all=state.submissions,graded=all.filter(x=>x.graded&&x.score!=null);
  const avg=graded.length?Math.round(graded.reduce((n,x)=>n+Number(x.score),0)/graded.length):null;
+ const trend=state.trendGroup?graded.filter(a=>groupOfTask(task(a.task_id))?.id===state.trendGroup):graded;
  return heading('Данные обучения','Аналитика и оценки','Результаты вычисляются из реальных работ. Разделы без оценок не считаются освоенными.',btn('Экспорт CSV','export-csv'))+
  `<div class="grid stats"><div class="card stat"><span class="label">Сдано работ</span><strong>${all.length}</strong></div><div class="card stat"><span class="label">Средний балл</span><strong>${avg==null?'—':avg+'%'}</strong></div><div class="card stat"><span class="label">Ожидают проверки</span><strong>${all.filter(x=>!x.graded).length}</strong></div><div class="card stat"><span class="label">Студентов с результатами</span><strong>${new Set(all.map(x=>x.student_id)).size}</strong></div></div>`+
+ `<div class="card panel trend-panel"><div class="panel-header"><div><h2>Динамика успеваемости</h2><p class="tiny muted">Линейный график по группе и дате</p></div><label>Группа <select class="cloud-selector" id="trend-group"><option value="">Все группы</option>${state.groups.map(g=>`<option value="${esc(g.id)}" ${state.trendGroup===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label></div>${gradeTrend(trend)}</div>`+
  `<div class="layout-2"><div class="card panel"><h2>Группы</h2>${groups.map(x=>scoreRow(x.g.name,x.completion,`${x.students} студентов · ${x.attempts} работ · средняя оценка ${x.average==null?'—':x.average+'%'}`)).join('')||empty('Добавьте группу')}</div>`+
  `<div class="card panel"><h2>Рейтинг по оценённым работам</h2>${ranked.map((x,i)=>`<button class="insight-person" data-action="student:${x.s.id}"><b>${i+1}</b>${avatar(x.s.full_name)}<span><strong>${esc(x.s.full_name)}</strong><small>${esc(group(x.s.group_id)?.name||'')} · ${x.stats.scored.length} оценок</small></span><em>${x.stats.average==null?'Без оценок':x.stats.average+'%'}</em></button>`).join('')}</div></div>`+
  `<div class="card panel" style="margin-top:20px"><h2>Предметы и разделы</h2>${state.subjects.map(s=>{
@@ -296,6 +321,7 @@ function studentDetail(s){
  const report=studentBreakdown(s),overall=report.average;
  modal('Успеваемость: '+s.full_name,
  `<div class="insight-summary"><strong>${overall==null?'Нет оценок':overall+'%'}</strong><span>Средний балл · ${report.attempts.length}/${report.assigned.length} заданий выполнено · ${report.scored.length} оценено</span></div>
+ <h3>Динамика оценок студента</h3>${gradeTrend(report.scored)}
  <div class="insight-grid"><div><h3>Освоено хорошо</h3>${report.mastered.map(x=>`<p>✓ ${esc(x.subject?.name||'')} / ${esc(x.sec.name)} (${x.avg}%)</p>`).join('')||'<p>Пока недостаточно результатов.</p>'}</div>
  <div><h3>Нужна помощь</h3>${report.weak.map(x=>`<p>● ${esc(x.subject?.name||'')} / ${esc(x.sec.name)} (${x.avg}%)</p>`).join('')||'<p>Разделов с баллом ниже 60% нет.</p>'}</div></div>
  <h3>Предметы и разделы</h3>${report.detail.map(x=>scoreRow(`${x.subject?.name||''} / ${x.sec.name}`,x.avg,`${x.attempts.length}/${x.tasks.length} выполнено`)).join('')||'<p>Заданий пока нет.</p>'}
@@ -373,7 +399,7 @@ async function signup(v){await request('/auth/v1/signup',{method:'POST',body:{em
 async function logout(){try{await request('/auth/v1/logout',{method:'POST'})}catch{}saveSession(null);state.profile=null;state.modal=null;state.error='';render()}
 function perform(act){let [op,a,b,c]=act.split(':');if(op==='close'){close();return}if(op==='logout'){logout();return}if(op==='refresh'){refresh();return}if(op==='theme'){state.theme=a|| (state.theme==='light'?'dark':'light');localStorage.setItem('bilimai_cloud_theme',state.theme);render();return}if(op==='view'){state.view=a;state.profileMenu=false;render();return}if(op==='profile-menu'){state.profileMenu=!state.profileMenu;render();return}if(op==='auth-tab'){state.authTab=state.authTab==='login'?'register':'login';state.error='';render();return}if(op==='new'){if(a==='group'&&(!state.years.length||!state.specialties.length)){notice('Сначала добавьте учебный год и специальность',true);return}if(a==='subject'&&!state.groups.length||a==='section'&&!state.subjects.length){notice('Сначала добавьте родительский элемент',true);return}entityForm(a);return}if(op==='edit'&&models[a]){entityForm(a,getEntity(a,b));return}if(op==='delete'&&models[a]){deleteEntity(a,b).catch(e=>notice(e.message,true));return}if(op==='move'){move(a,b,Number(c)).catch(e=>notice(e.message,true));return}if(act==='new-material'){materialForm();return}if(op==='edit-material'){materialForm(material(a));return}if(op==='view-material'){viewMaterial(material(a));return}if(op==='delete-material'){deleteEntity('material',a).catch(e=>notice(e.message,true));return}if(act==='new-task'){taskForm();return}if(op==='edit-task'){taskForm(task(a));return}if(op==='view-task'){viewTask(task(a));return}if(op==='delete-task'){deleteEntity('task',a).catch(e=>notice(e.message,true));return}if(op==='restore-task'){write('tasks','PATCH',{status:'published'},a).then(refresh).catch(e=>notice(e.message,true));return}if(act==='new-student'){studentForm();return}if(op==='edit-student'){studentForm(student(a));return}if(op==='student'){studentDetail(student(a));return}if(op==='grade'){gradeForm(state.submissions.find(x=>x.id===a));return}if(op==='answer-file'){openAnswerFile(a,b).catch(e=>notice(e.message,true));return}if(op==='ai-insights'){request('/functions/v1/analyze-learning',{method:'POST',body:{student_id:a}}).then(r=>modal('Рекомендации: '+(student(a)?.full_name||'Студент'),`<p class="cloud-note">${r.source==='deepseek'?'Анализ DeepSeek':'Анализ по оценкам без ИИ'}</p><h3>${esc(r.summary)}</h3><p><strong>Освоено хорошо:</strong> ${esc(r.mastered?.map(x=>x.section).join(', ')||'Пока нет оценок')}</p><p><strong>Пробелы:</strong> ${esc(r.weak?.map(x=>x.section).join(', ')||'Не обнаружены по оценённым заданиям')}</p><ol>${(r.recommendations||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`,btn('Закрыть','close'))).catch(e=>notice(e.message.includes('404')?'Опубликуйте функцию analyze-learning из GitHub в Supabase.':e.message,true));return}if(op==='open-file'){openFile(a).catch(e=>notice(e.message,true));return}if(act==='add-question'){const list=document.getElementById('question-list');list.insertAdjacentHTML('beforeend',questionForm({},list.children.length,document.getElementById('task-kind').value));return}if(act==='template'){template();return}if(act==='export-csv'){exportCsv();return}if(window.portalExt?.perform(act))return}
 window.addEventListener('click',e=>{const n=e.target.closest('[data-view],[data-tree],[data-action],[data-open-subject],[data-task-filter]');if(!n){if(e.target.id==='overlay')close();return}if(n.dataset.view){state.view=n.dataset.view;render();return}if(n.dataset.tree){let [kind,id]=n.dataset.tree.split(':');state.tree={kind,id};state.view='structure';render();return}if(n.dataset.openSubject){state.tree={kind:'subject',id:n.dataset.openSubject};state.view='structure';render();return}if(n.dataset.taskFilter){state.taskFilter=n.dataset.taskFilter;render();return}if(n.dataset.action)perform(n.dataset.action)});
-window.addEventListener('change',e=>{if(e.target.id==='group-filter'){state.groupFilter=e.target.value;render()}if(e.target.id==='material-filter'){state.materialFilter=e.target.value;render()}if(e.target.id==='task-kind'){document.getElementById('task-type-fields').innerHTML=typeFields({kind:e.target.value})}if(['task-subject','task-group'].includes(e.target.id))updateTaskParents(e.target.id)});
+window.addEventListener('change',e=>{if(e.target.id==='group-filter'){state.groupFilter=e.target.value;render()}if(e.target.id==='trend-group'){state.trendGroup=e.target.value;render()}if(e.target.id==='material-filter'){state.materialFilter=e.target.value;render()}if(e.target.id==='task-kind'){document.getElementById('task-type-fields').innerHTML=typeFields({kind:e.target.value})}if(['task-subject','task-group'].includes(e.target.id))updateTaskParents(e.target.id)});
 window.addEventListener('submit',async e=>{let f=e.target;if(!['cloud-auth','entity-form','material-form','task-form','student-form','grade-form','profile-form','template-form'].includes(f.id))return;e.preventDefault();const v=Object.fromEntries(new FormData(f));const submit=f.querySelector('[type="submit"]')||document.querySelector('[form="'+f.id+'"]');if(submit)submit.disabled=true;try{if(f.id==='cloud-auth'){if(state.authTab==='register')await signup(v);else await signIn(v)}if(f.id==='entity-form')await saveEntity(f,v);if(f.id==='material-form')await saveMaterial(f,v);if(f.id==='task-form')await saveTask(f,v);if(f.id==='student-form')await saveStudent(f,v);if(f.id==='grade-form')await saveGrade(f,v);if(f.id==='profile-form')await saveProfile(f,v);if(f.id==='template-form'){state.modal=null;taskForm({title:'Тест: '+v.topic,section_id:v.section_id,kind:'quiz',status:'draft',id:'',instruction:null,due_at:null});notice('Заполните и проверьте вопросы по теме «'+v.topic+'»')}}catch(err){state.error=err.message;notice(err.message,true);if(f.id==='cloud-auth')render();else if(submit)submit.disabled=false}});
 window.BILIMAI_PORTAL={state,request,rows,write,erase,refresh,render,esc,btn,heading,empty,modal,close,formField,formSelect,notice,group,subject,section,taskForm,encodePath,uid,canManageGroup,canTeachSubject,saveSession,session:()=>session};
 if(session)refresh();else render();

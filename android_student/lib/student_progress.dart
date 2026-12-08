@@ -42,8 +42,20 @@ class StudentProgressView extends StatelessWidget {
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(avg==null?'Нет оценок':'$avg%',style:const TextStyle(fontSize:31,fontWeight:FontWeight.w800,color:Color(0xFF29166B))),
         Text('${submissions.length} работ сдано · $pending на проверке'),
-        if(scored.length>=2)SizedBox(height:105,child:CustomPaint(painter:_TrendPainter(
-          scored.map((a)=>(a['score'] as num).toDouble()).toList()),child:const SizedBox.expand()))
+        const SizedBox(height:16),
+        const Text('Динамика оценок',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+        const Text('Проверенные работы по времени сдачи',style:TextStyle(fontSize:12,color:Colors.black54)),
+        if(scored.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text(
+          'График появится после первой оценки.')),
+        if(scored.isNotEmpty)...[
+          const SizedBox(height:12),
+          SizedBox(height:110,child:CustomPaint(painter:_TrendPainter(
+            scored.map((a)=>(a['score'] as num).toDouble()).toList()),child:const SizedBox.expand())),
+          Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+            Text(label(scored.first,'submitted_at').split('T').first,style:const TextStyle(fontSize:11)),
+            Text(label(scored.last,'submitted_at').split('T').first,style:const TextStyle(fontSize:11))]),
+          if(scored.length==1)const Text('Следующая оценка соединит точки линией.',
+            style:TextStyle(fontSize:12,color:Colors.black54))]
       ]))),
       const SizedBox(height:12),Text('По предметам и разделам',style:Theme.of(context).textTheme.titleLarge),
       ...subjects.map((sub){
@@ -85,19 +97,27 @@ class _TrendPainter extends CustomPainter{
   _TrendPainter(this.scores);
   @override
   void paint(Canvas canvas,Size size){
-    if(scores.length<2)return;
+    if(scores.isEmpty)return;
+    final grid=Paint()..color=const Color(0xFFE8E3F0)..strokeWidth=1;
+    for(final value in [0.0,0.5,1.0]){
+      final y=size.height*(1-value);
+      canvas.drawLine(Offset(0,y),Offset(size.width,y),grid);
+    }
     final paint=Paint()..color=const Color(0xFF542DB4)..strokeWidth=3
       ..style=PaintingStyle.stroke..strokeCap=StrokeCap.round;
     final path=Path();
     for(var i=0;i<scores.length;i++){
-      final x=i*size.width/(scores.length-1),y=size.height-(scores[i].clamp(0,100)*size.height/100);
+      final x=scores.length==1?size.width/2:i*size.width/(scores.length-1);
+      final y=size.height-(scores[i].clamp(0,100)*size.height/100);
       if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
     }
-    canvas.drawPath(path,paint);
+    if(scores.length>1)canvas.drawPath(path,paint);
     final dot=Paint()..color=const Color(0xFF2A9D71);
-    for(var i=0;i<scores.length;i++)canvas.drawCircle(Offset(i*size.width/(scores.length-1),
+    for(var i=0;i<scores.length;i++)canvas.drawCircle(Offset(scores.length==1?size.width/2:i*size.width/(scores.length-1),
       size.height-(scores[i].clamp(0,100)*size.height/100)),3,dot);
   }
   @override
-  bool shouldRepaint(covariant _TrendPainter old)=>old.scores!=scores;
+  bool shouldRepaint(covariant _TrendPainter old)=>
+    old.scores.length!=scores.length||
+    List.generate(scores.length,(i)=>i).any((i)=>old.scores[i]!=scores[i]);
 }
