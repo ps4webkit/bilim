@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'student_portal.dart';
+import 'learning_tasks.dart';
+import 'student_progress.dart';
 
 const projectUrl = String.fromEnvironment('SUPABASE_URL');
 const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -132,8 +134,8 @@ class _StudentHomeState extends State<StudentHome> {
           .select('id,name,subject_id,sort_order').inFilter('subject_id',ss.map((x)=>x['id']).toList())
           .order('sort_order'));
       final tt = sec.isEmpty ? <Map<String,dynamic>>[] : rows(await db.from('tasks')
-          .select('id,title,kind,instruction,items,due_at,section_id')
-          .inFilter('section_id',sec.map((x)=>x['id']).toList()).eq('status','published'));
+           .select('id,title,kind,instruction,items,due_at,section_id,status')
+           .inFilter('section_id',sec.map((x)=>x['id']).toList()).inFilter('status',['published','archived']));
       final rr = rows(await db.from('task_reads').select('task_id').eq('student_id',uid));
       final aa = rows(await db.from('submissions').select('task_id,score,graded,submitted_at')
           .eq('student_id',uid));
@@ -152,8 +154,9 @@ class _StudentHomeState extends State<StudentHome> {
       catch (_) { /* A read receipt may already exist on another device. */ }
     }
     if (!mounted) return;
-    await Navigator.push(context,MaterialPageRoute(builder: (_)=>TaskPage(task:t,
-        existing:submissions.where((a)=>a['task_id']==tid).firstOrNull)));
+     await Navigator.push(context,MaterialPageRoute(builder: (_)=>learningKinds.contains(textOf(t,'kind'))
+       ? LearningTaskPage(task:t):TaskPage(task:t,
+         existing:submissions.where((a)=>a['task_id']==tid).firstOrNull)));
     load();
   }
   Future<void> openMaterial(Map<String,dynamic> m) async {
@@ -182,7 +185,7 @@ class _StudentHomeState extends State<StudentHome> {
           ])),
         const SizedBox(height:18),...subjects.map((s){
           final sec=sections.where((x)=>x['subject_id']==s['id']).toList();
-          final subjectTasks=tasks.where((t)=>sec.any((x)=>x['id']==t['section_id'])).toList();
+           final subjectTasks=tasks.where((t)=>sec.any((x)=>x['id']==t['section_id'])&&t['status']=='published').toList();
           final completed=subjectTasks.where((x)=>done(textOf(x,'id'))).length;
           final newCount=subjectTasks.where((x)=>unread(textOf(x,'id'))).length;
           return Card(margin:const EdgeInsets.only(bottom:17),child:Padding(
@@ -199,7 +202,7 @@ class _StudentHomeState extends State<StudentHome> {
             LinearProgressIndicator(value:subjectTasks.isEmpty?0:completed/subjectTasks.length,
                 backgroundColor:const Color(0xFFEAF0F6),color:const Color(0xFF1B9A71)),
             const SizedBox(height:10),...sec.map((section){
-              final inSection=tasks.where((x)=>x['section_id']==section['id']).toList();
+               final inSection=tasks.where((x)=>x['section_id']==section['id']&&x['status']=='published'&&!done(textOf(x,'id'))).toList();
               return ExpansionTile(title:Text(textOf(section,'name')),
                   childrenPadding:const EdgeInsets.only(left:12,bottom:10),children:[
                 FutureBuilder<List<Map<String,dynamic>>>(
@@ -208,9 +211,10 @@ class _StudentHomeState extends State<StudentHome> {
                     builder:(context,snap)=>Column(children:(snap.data??[]).map((m)=>ListTile(
                         leading:const Icon(Icons.description_outlined),title:Text(textOf(m,'title')),
                         onTap:()=>openMaterial(m))).toList())),
-                ...inSection.map((t)=>ListTile(leading:const Icon(Icons.assignment_outlined),
+                 ...inSection.map((t)=>ListTile(leading:const Icon(Icons.assignment_outlined),
                     title:Text(textOf(t,'title')),subtitle:Text(textOf(t,'kind')),
-                    trailing:statusChip(t),onTap:()=>openTask(t)))
+                     trailing:statusChip(t),onTap:()=>openTask(t))),
+                 if(inSection.isEmpty)const ListTile(title:Text('Новых заданий нет. Оценки — во вкладке «Результаты».'))
               ]);
             })
           ])));
@@ -225,9 +229,11 @@ class _StudentHomeState extends State<StudentHome> {
           TextButton(onPressed:load,child:const Text('Повторить'))])));
     else if(profile?['group_id']==null) body=const Center(
         child:Text('Вас ещё не добавили в группу. Обратитесь к преподавателю.'));
-    else if(currentTab==1) body=StudentInbox(subjects:subjects,group:studentGroup??{},
+     else if(currentTab==1) body=StudentProgressView(subjects:subjects,sections:sections,
+         tasks:tasks,submissions:submissions,onRefresh:load);
+     else if(currentTab==2) body=StudentInbox(subjects:subjects,group:studentGroup??{},
         onUnread:(count){if(mounted&&count!=unreadMessages)setState(()=>unreadMessages=count);});
-    else if(currentTab==2) body=StudentProfileView(
+     else if(currentTab==3) body=StudentProfileView(
         key:ValueKey(profile?['avatar_path']),profile:profile!,group:studentGroup??{},onSaved:load);
     else body=learning(context);
     return Scaffold(
@@ -239,6 +245,7 @@ class _StudentHomeState extends State<StudentHome> {
       bottomNavigationBar:NavigationBar(selectedIndex:currentTab,onDestinationSelected:(i)=>
           setState(()=>currentTab=i),destinations:[
         const NavigationDestination(icon:Icon(Icons.school_outlined),selectedIcon:Icon(Icons.school),label:'Учёба'),
+         const NavigationDestination(icon:Icon(Icons.bar_chart_outlined),selectedIcon:Icon(Icons.bar_chart),label:'Результаты'),
         NavigationDestination(icon:Badge(isLabelVisible:unreadMessages>0,
             label:Text('$unreadMessages'),child:const Icon(Icons.chat_bubble_outline)),label:'Сообщения'),
         const NavigationDestination(icon:Icon(Icons.person_outline),selectedIcon:Icon(Icons.person),label:'Профиль'),
@@ -400,3 +407,4 @@ class _TaskPageState extends State<TaskPage> {
       ]));
   }
 }
+

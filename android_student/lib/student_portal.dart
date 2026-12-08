@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -55,107 +56,143 @@ class StudentInbox extends StatefulWidget {
   State<StudentInbox> createState() => _StudentInboxState();
 }
 class _StudentInboxState extends State<StudentInbox> {
-  List<Map<String, dynamic>> messages = [], teachers = [], assignments = [];
+  final input=TextEditingController();
+  List<Map<String,dynamic>> messages=[],teachers=[],assignments=[];
   Timer? timer;
-  bool loading = true;
-  String? error;
-  String get myId => portalDb.auth.currentUser!.id;
+  bool loading=true,sending=false;
+  String? error,selectedId,selectedSubject,fileName;
+  Uint8List? attachment;
+  String get myId=>portalDb.auth.currentUser!.id;
   @override
-  void initState() {
-    super.initState(); load();
-    timer = Timer.periodic(const Duration(seconds: 30), (_) => load(quiet: true));
+  void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:30),(_)=>load(quiet:true));}
+  @override
+  void dispose(){timer?.cancel();input.dispose();super.dispose();}
+  Future<void> load({bool quiet=false}) async {
+    if(!quiet&&mounted)setState(()=>loading=true);
+    try{
+      final ids=widget.subjects.map((x)=>x['id']).toList();
+      final all=mapRows(await portalDb.from('portal_messages').select(
+        'id,sender_id,recipient_id,subject_id,body,file_path,file_name,is_announcement,read_at,created_at')
+        .order('created_at',ascending:false).limit(300));
+      final staff=mapRows(await portalDb.from('profiles')
+        .select('id,full_name,role,position').inFilter('role',['teacher','admin']));
+      final linked=ids.isEmpty?<Map<String,dynamic>>[]:mapRows(await portalDb.from('subject_teachers')
+        .select('subject_id,teacher_id').inFilter('subject_id',ids));
+      if(!mounted)return;
+      setState((){messages=all;teachers=staff;assignments=linked;loading=false;error=null;
+        selectedId??=all.where((m)=>m['sender_id']==myId||m['recipient_id']==myId)
+          .map((m)=>m['sender_id']==myId?m['recipient_id']:m['sender_id']).firstOrNull?.toString();});
+      widget.onUnread?.call(all.where((m)=>m['recipient_id']==myId&&m['read_at']==null).length);
+    }catch(e){if(mounted)setState((){error='Сообщения недоступны: $e';loading=false;});}
   }
-  @override
-  void dispose() { timer?.cancel(); super.dispose(); }
-  Future<void> load({bool quiet = false}) async {
-    if (!quiet && mounted) setState(() => loading = true);
-    try {
-      final subjectIds = widget.subjects.map((x) => x['id']).toList();
-      final all = mapRows(await portalDb.from('portal_messages').select(
-          'id,sender_id,recipient_id,subject_id,body,file_path,file_name,is_announcement,read_at,created_at')
-          .order('created_at', ascending: false).limit(300));
-      final staff = mapRows(await portalDb.from('profiles')
-          .select('id,full_name,role,position').inFilter('role', ['teacher','admin']));
-      final linked = subjectIds.isEmpty ? <Map<String, dynamic>>[] : mapRows(
-          await portalDb.from('subject_teachers').select('subject_id,teacher_id')
-              .inFilter('subject_id',subjectIds));
-      if(mounted) {
-        setState(() { messages=all; teachers=staff; assignments=linked; loading=false; error=null; });
-        widget.onUnread?.call(all.where((m) => m['recipient_id']==myId && m['read_at']==null).length);
+  String name(String? id)=>teachers.where((x)=>x['id']==id).firstOrNull?['full_name']?.toString()??'Колледж';
+  List<Map<String,dynamic>> get contacts{
+    final ids=<String>{...messages.map((m)=>(m['sender_id']==myId?m['recipient_id']:m['sender_id']).toString())};
+    for(final p in teachers){
+      final id=field(p,'id');
+      if(p['role']=='admin'||id==widget.group['owner_id']||id==widget.group['curator_id']||
+        assignments.any((x)=>x['teacher_id']==id))ids.add(id);
+    }
+    return teachers.where((p)=>ids.contains(p['id'])&&p['id']!=myId).toList()..sort((a,b)=>
+      name(field(a,'id')).compareTo(name(field(b,'id'))));
+  }
+  List<Map<String,dynamic>> get thread=>messages.where((m)=>(m['sender_id']==myId&&m['recipient_id']==selectedId)||
+    (m['sender_id']==selectedId&&m['recipient_id']==myId)).toList().reversed.toList();
+  List<Map<String,dynamic>> subjectsFor(String id)=>widget.subjects.where((s)=>
+    id==widget.group['owner_id']||id==widget.group['curator_id']||
+    assignments.any((x)=>x['teacher_id']==id&&x['subject_id']==s['id'])).toList();
+  Future<void> select(String id) async {
+    setState((){selectedId=id;selectedSubject=subjectsFor(id).firstOrNull?['id']?.toString();});
+    try{
+      for(final m in messages.where((m)=>m['sender_id']==id&&m['recipient_id']==myId&&m['read_at']==null)){
+        await portalDb.from('portal_messages').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',m['id']);
       }
-    } catch (_) {
-      if(mounted) setState(() { error='Не удалось загрузить сообщения. Обновите экран.'; loading=false; });
-    }
+      await load(quiet:true);
+    }catch(_){}
   }
-  String name(String? id) => teachers.where((p)=>p['id']==id).firstOrNull?['full_name']?.toString() ?? 'Колледж';
-  Future<void> openMessage(Map<String, dynamic> m) async {
-    if (m['recipient_id']==myId && m['read_at']==null) {
-      try {
-        await portalDb.from('portal_messages').update(
-            {'read_at': DateTime.now().toUtc().toIso8601String()}).eq('id',m['id']);
-        await load(quiet:true);
-      } catch (_) {}
-    }
-    if(!mounted) return;
-    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,
-        builder:(context)=>SafeArea(child:Padding(padding:const EdgeInsets.all(22),
-        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(m['is_announcement']==true?'Сообщение администрации':name(m['sender_id']?.toString()),
-              style:Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height:8),Text(DateTime.tryParse(field(m,'created_at'))?.toLocal().toString().substring(0,16)??'',
-              style:const TextStyle(color:Colors.grey)),
-          const SizedBox(height:18),Text(field(m,'body')),
-          if(field(m,'file_path').isNotEmpty) Padding(padding:const EdgeInsets.only(top:16),
-              child:OutlinedButton.icon(icon:const Icon(Icons.attach_file),
-                  label:Text(field(m,'file_name').isEmpty?'Открыть документ':field(m,'file_name')),
-                  onPressed:()=>openCollegeFile(context,field(m,'file_path'),bucket:'portal-chat-files'))),
-          const SizedBox(height:22)
-        ]))));
+  Future<void> chooseFile() async {
+    try{
+      final file=await FilePicker.pickFile();if(file==null)return;
+      final bytes=await file.readAsBytes();if(bytes.length>10*1024*1024)throw Exception('Файл больше 10 МБ');
+      if(mounted)setState((){attachment=bytes;fileName=file.name;});
+    }catch(e){if(mounted)setState(()=>error='$e');}
+  }
+  Future<void> send() async {
+    if(selectedId==null||sending||input.text.trim().isEmpty&&attachment==null)return;
+    final recipient=teachers.where((p)=>p['id']==selectedId).firstOrNull;
+    final subject=recipient?['role']=='admin'?null:(selectedSubject??subjectsFor(selectedId!).firstOrNull?['id']?.toString());
+    if(recipient?['role']!='admin'&&subject==null){setState(()=>error='Выберите предмет для преподавателя');return;}
+    setState((){sending=true;error=null;});
+    try{
+      String? path;
+      if(attachment!=null){
+        path='$myId/${DateTime.now().microsecondsSinceEpoch}/${fileName!.replaceAll(RegExp(r'[^a-zA-Z0-9а-яА-ЯёЁ._-]'),'_')}';
+        await portalDb.storage.from('portal-chat-files').uploadBinary(path,attachment!,
+          fileOptions:const FileOptions(contentType:'application/octet-stream'));
+      }
+      await portalDb.from('portal_messages').insert({'sender_id':myId,'recipient_id':selectedId,
+        'subject_id':subject,'body':input.text.trim(),'file_path':path,'file_name':fileName});
+      input.clear();if(mounted)setState((){attachment=null;fileName=null;});
+      await load(quiet:true);
+    }catch(e){if(mounted)setState(()=>error='Не удалось отправить: $e');}
+    finally{if(mounted)setState(()=>sending=false);}
   }
   Future<void> compose() async {
     final result=await Navigator.push<bool>(context,MaterialPageRoute(builder:(_)=>
-        ComposeStudentMessage(subjects:widget.subjects,group:widget.group,
-            teachers:teachers,assignments:assignments)));
-    if(result==true) load();
+      ComposeStudentMessage(subjects:widget.subjects,group:widget.group,
+        teachers:teachers,assignments:assignments)));
+    if(result==true)load();
   }
   @override
-  Widget build(BuildContext context) {
-    final incoming=messages.where((m)=>m['recipient_id']==myId).toList();
-    final sent=messages.where((m)=>m['sender_id']==myId).toList();
-    return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[
-      Row(children:[Expanded(child:Text('Сообщения',
-          style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold))),
-          FilledButton.icon(onPressed:compose,icon:const Icon(Icons.edit_outlined),label:const Text('Написать'))]),
-      const SizedBox(height:8),const Text('Вы можете написать преподавателю по своему предмету.',
-          style:TextStyle(color:Colors.black54)),
-      if(error!=null) Padding(padding:const EdgeInsets.all(12),child:Text(error!,style:const TextStyle(color:Colors.red))),
-      if(loading) const Padding(padding:EdgeInsets.all(30),child:Center(child:CircularProgressIndicator())),
-      if(!loading && messages.isEmpty) const Padding(padding:EdgeInsets.all(35),
-          child:Center(child:Text('Сообщений пока нет'))),
-      ...incoming.where((m)=>m['is_announcement']==true).map((m)=>Card(
-          color:const Color(0xFFFFF6D9),child:ListTile(
-          leading:const Icon(Icons.campaign,color:collegePurple),
-          title:const Text('Важное сообщение администрации',
-              style:TextStyle(fontWeight:FontWeight.bold)),
-          subtitle:Text(field(m,'body'),maxLines:2,overflow:TextOverflow.ellipsis),
-          onTap:()=>openMessage(m)))),
-      if(incoming.isNotEmpty) const Padding(padding:EdgeInsets.symmetric(vertical:12),
-          child:Text('Входящие',style:TextStyle(fontWeight:FontWeight.bold,fontSize:17))),
-      ...incoming.where((m)=>m['is_announcement']!=true).map((m)=>Card(child:ListTile(
-          leading:CircleAvatar(child:Text(name(m['sender_id']?.toString()).substring(0,1))),
-          title:Text(name(m['sender_id']?.toString()),
-              style:TextStyle(fontWeight:m['read_at']==null?FontWeight.bold:FontWeight.normal)),
-          subtitle:Text(field(m,'body').isEmpty?field(m,'file_name'):field(m,'body'),
-              maxLines:2,overflow:TextOverflow.ellipsis),
-          trailing:m['read_at']==null?const Icon(Icons.circle,size:10,color:collegePurple):null,
-          onTap:()=>openMessage(m)))),
-      if(sent.isNotEmpty) const Padding(padding:EdgeInsets.symmetric(vertical:12),
-          child:Text('Отправленные',style:TextStyle(fontWeight:FontWeight.bold,fontSize:17))),
-      ...sent.map((m)=>Card(child:ListTile(
-          leading:const Icon(Icons.send_outlined),title:Text('Кому: ${name(m['recipient_id']?.toString())}'),
-          subtitle:Text(field(m,'body'),maxLines:2,overflow:TextOverflow.ellipsis),
-          onTap:()=>openMessage(m)))),
-    ]));
+  Widget build(BuildContext context){
+    final selected=teachers.where((p)=>p['id']==selectedId).firstOrNull;
+    final topics=selectedId==null?<Map<String,dynamic>>[]:subjectsFor(selectedId!);
+    final announcements=messages.where((m)=>m['is_announcement']==true&&m['recipient_id']==myId).take(2);
+    return Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(16,13,16,3),child:Row(children:[
+        Expanded(child:Text('Сообщения',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800))),
+        IconButton(onPressed:compose,icon:const Icon(Icons.edit_square),tooltip:'Новый диалог')])),
+      if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.red))),
+      if(loading)const LinearProgressIndicator(),
+      if(announcements.isNotEmpty)SizedBox(height:77,child:ListView(scrollDirection:Axis.horizontal,
+        children:announcements.map((m)=>Card(color:const Color(0xFFFFF4D0),child:Padding(
+          padding:const EdgeInsets.all(12),child:SizedBox(width:260,child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+          children:[const Text('📣 Администрация',style:TextStyle(fontWeight:FontWeight.bold)),
+            Text(field(m,'body'),maxLines:2,overflow:TextOverflow.ellipsis)]))))).toList())),
+      SizedBox(height:67,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:12),
+        children:contacts.map((p)=>Padding(padding:const EdgeInsets.only(right:7),child:ChoiceChip(
+          label:Text(field(p,'full_name'),overflow:TextOverflow.ellipsis),
+          selected:selectedId==p['id'],onSelected:(_)=>select(field(p,'id'))))).toList())),
+      if(selected!=null)Container(width:double.infinity,padding:const EdgeInsets.all(12),
+        color:Colors.white,child:Text(field(selected,'full_name'),style:const TextStyle(fontWeight:FontWeight.w700))),
+      Expanded(child:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(14),
+        children:thread.isEmpty?[const Center(child:Padding(padding:EdgeInsets.all(35),child:Text('Выберите преподавателя и начните переписку')))] :
+        thread.map((m){final mine=m['sender_id']==myId;
+          return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,
+            child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:310),child:Card(
+              color:mine?const Color(0xFFDCF4E7):Colors.white,
+              child:Padding(padding:const EdgeInsets.all(11),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.start,children:[
+                if(m['is_announcement']==true)const Text('📣 Администрация',style:TextStyle(fontWeight:FontWeight.bold)),
+                if(field(m,'body').isNotEmpty)Text(field(m,'body')),
+                if(field(m,'file_path').isNotEmpty)TextButton.icon(
+                  onPressed:()=>openCollegeFile(context,field(m,'file_path'),bucket:'portal-chat-files'),
+                  icon:const Icon(Icons.attach_file),label:Text(field(m,'file_name'))),
+                const SizedBox(height:5),Text(field(m,'created_at').replaceFirst('T',' ').substring(0,16),
+                  style:const TextStyle(fontSize:10,color:Colors.black54))])))));
+        }).toList()))),
+      if(selected!=null)Container(color:Colors.white,padding:const EdgeInsets.all(10),child:Column(children:[
+        if(topics.isNotEmpty)DropdownButton<String>(value:topics.any((x)=>x['id']==selectedSubject)?selectedSubject:topics.first['id'].toString(),
+          isExpanded:true,items:topics.map((x)=>DropdownMenuItem(value:field(x,'id'),child:Text(field(x,'name')))).toList(),
+          onChanged:(v)=>setState(()=>selectedSubject=v)),
+        if(attachment!=null)Row(children:[Expanded(child:Text('📎 $fileName',overflow:TextOverflow.ellipsis)),
+          IconButton(onPressed:()=>setState((){attachment=null;fileName=null;}),icon:const Icon(Icons.close))]),
+        Row(children:[IconButton(onPressed:chooseFile,icon:const Icon(Icons.attach_file),tooltip:'Прикрепить документ'),
+          Expanded(child:TextField(controller:input,minLines:1,maxLines:4,decoration:InputDecoration(
+            hintText:'Напишите сообщение...',filled:true,fillColor:const Color(0xFFF0F4F2),
+            border:OutlineInputBorder(borderRadius:BorderRadius.circular(18),borderSide:BorderSide.none)))),
+          IconButton(onPressed:sending?null:send,icon:const Icon(Icons.send,color:collegePurple))])]))
+    ]);
   }
 }
 
@@ -309,3 +346,4 @@ class _StudentProfileViewState extends State<StudentProfileView> {
           icon:const Icon(Icons.logout),label:const Text('Выйти')),
     ]);
 }
+

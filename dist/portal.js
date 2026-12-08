@@ -203,28 +203,42 @@
       return !!g&&(canManageGroup(g)||state.subjects.some(s=>s.group_id===g.id));
     });
   }
-  function chatWidget(){
-    const unread=state.messages.filter(m=>m.recipient_id===me()&&!m.read_at).length;
-    return `<div class="cloud-chat-widget">${state.chatOpen?
-      `<div class="cloud-chat-pane"><div class="cloud-chat-head"><strong>Сообщения ${unread?'('+unread+')':''}</strong>
-      ${btn('Свернуть','chat-toggle','soft sm')}</div>${messageList(true)}
-      <div class="cloud-chat-foot">${btn('Написать','compose','primary sm')}${btn('Открыть все','view:inbox','secondary sm')}</div></div>`:
-      `<button class="cloud-chat-button" data-action="chat-toggle">✉ <span>Чат</span> ${unread?'<b>'+unread+'</b>':''}</button>`}</div>`;
-  }
-  function messageList(compact=false){
-    const messages=state.messages.slice(0,compact?8:100);
-    return `<div class="cloud-message-list">${messages.map(m=>{
-      const incoming=m.recipient_id===me(),other=person(incoming?m.sender_id:m.recipient_id);
-      return `<button class="cloud-message ${!m.read_at&&incoming?'new':''}" data-action="message:${m.id}">
-      <strong>${m.is_announcement?'📣 ':''}${esc(other?.full_name||'Сотрудник')}</strong>
-      <span>${incoming?'Входящее':'Отправлено'} · ${date(m.created_at)}</span>
-      <p>${esc(m.body||m.file_name||'Документ')}</p></button>`}).join('')||'<p class="muted">Сообщений пока нет.</p>'}</div>`;
-  }
-  function inboxView(){
-    return heading('Общение','Сообщения','Переписка с преподавателями, студентами и администрацией.',
-      btn('＋ Написать','compose','primary')+btn('Обновить','refresh'))+
-      `${announcements()}<div class="card panel">${messageList()}</div>`;
-  }
+function chatView(compact=false){
+ const people=contacts();const ids=new Set([...people.map(p=>p.id),...state.messages.map(m=>m.sender_id===me()?m.recipient_id:m.sender_id)]);
+ const ordered=[...ids].filter(id=>id&&id!==me()).map(id=>{
+   const p=person(id)||{id,full_name:'Сотрудник'};
+   const thread=state.messages.filter(m=>(m.sender_id===me()&&m.recipient_id===id)||(m.sender_id===id&&m.recipient_id===me()));
+   return {p,thread,last:thread[0]?.created_at||'',unread:thread.filter(m=>m.recipient_id===me()&&!m.read_at).length};
+ }).sort((a,b)=>b.last.localeCompare(a.last));
+ const target=ordered.find(x=>x.p.id===state.chatTo)||ordered[0];
+ const history=[...(target?.thread||[])].sort((a,b)=>a.created_at.localeCompare(b.created_at));
+ return `<div class="messenger ${compact?'compact':''}"><aside class="messenger-contacts"><div class="messenger-label">Переписка ${btn('＋','compose','soft sm')}</div>
+ ${ordered.map(x=>`<button class="messenger-contact ${target?.p.id===x.p.id?'selected':''}" data-action="chat-to:${x.p.id}">
+ ${avatar(x.p.full_name)}<span><strong>${esc(x.p.full_name||'Сотрудник')}</strong><small>${esc(x.thread[0]?.body||x.thread[0]?.file_name||'Начать переписку')}</small></span>${x.unread?`<b>${x.unread}</b>`:''}</button>`).join('')||'<p class="muted">Пока нет адресатов.</p>'}</aside>
+ <section class="messenger-conversation">${target?`<header><strong>${esc(target.p.full_name||'Сотрудник')}</strong><small>${esc(target.p.role==='student'?group(target.p.group_id)?.name||'Студент':target.p.position||'Преподаватель')}</small></header>
+ <div class="messenger-history" id="messenger-history">${history.map(m=>`<div class="messenger-bubble ${m.sender_id===me()?'mine':'theirs'} ${m.is_announcement?'priority':''}">
+ ${m.is_announcement?'<strong>📣 Важное сообщение администрации</strong>':''}<p>${esc(m.body||'')}</p>
+ ${m.file_path?btn('📎 '+esc(m.file_name||'Документ'),'message-file:'+m.id,'soft sm'):''}
+ <small>${date(m.created_at)}${m.sender_id===me()?(m.read_at?' · Прочитано':' · Отправлено'):''}</small></div>`).join('')||'<p class="messenger-empty">Начните переписку с этим сотрудником.</p>'}</div>
+ <form class="messenger-compose" id="chat-form" data-recipient="${esc(target.p.id)}"><textarea name="body" rows="2" maxlength="4000" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea><label class="messenger-attach" title="Прикрепить файл">📎<input type="file" name="file"></label><button class="btn primary" type="submit">Отправить</button></form>`:'<div class="messenger-empty">Выберите адресата.</div>'}</section></div>`;
+}
+function chatWidget(){
+ const unread=state.messages.filter(m=>m.recipient_id===me()&&!m.read_at).length;
+ return `<div class="cloud-chat-widget">${state.chatOpen?`<div class="cloud-chat-pane"><div class="cloud-chat-head"><strong>Чат ${unread?'('+unread+')':''}</strong>${btn('Свернуть','chat-toggle','soft sm')}</div>${chatView(true)}<div class="cloud-chat-foot">${btn('Открыть все','view:inbox','secondary sm')}</div></div>`:
+ `<button class="cloud-chat-button" data-action="chat-toggle">✉ <span>Чат</span> ${unread?'<b>'+unread+'</b>':''}</button>`}</div>`;
+}
+function inboxView(){return heading('Общение','Сообщения','Диалоги с преподавателями, студентами и администрацией.',btn('＋ Написать','compose','primary')+btn('Обновить','refresh'))+announcements()+chatView();}
+async function sendChat(form){
+ const recipient=form.dataset.recipient,body=form.elements.body.value.trim(),file=form.elements.file.files[0];
+ if(!recipient||(!body&&!file))throw new Error('Напишите сообщение или прикрепите файл');
+ let filePath=null,fileName=null;
+ if(file){if(file.size>10*1024*1024)throw new Error('Файл должен быть меньше 10 МБ');
+  fileName=file.name.slice(0,120);filePath=me()+'/'+uid()+'/'+fileName.replace(/[^\w.\-а-яА-ЯёЁ]/g,'_');
+  await request('/storage/v1/object/portal-chat-files/'+encodePath(filePath),{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
+ }
+ await request('/rest/v1/portal_messages',{method:'POST',body:{sender_id:me(),recipient_id:recipient,subject_id:null,body,file_path:filePath,file_name:fileName}});
+ state.chatTo=recipient;await refresh();notice('Сообщение отправлено');
+}
   function compose(){
     const people=contacts();
     if(!people.length){notice('Пока нет доступных адресатов',true);return}
@@ -334,7 +348,7 @@
     perform(action){
       const [op,arg,id]=action.split(':');
       if(op==='ai'){aiForm();return true}
-      if(op==='chat-toggle'){state.chatOpen=!state.chatOpen;render();return true}
+      if(op==='chat-toggle'){state.chatOpen=!state.chatOpen;render();return true}if(op==='chat-to'){state.chatTo=arg;render();Promise.all(state.messages.filter(m=>m.sender_id===arg&&m.recipient_id===me()&&!m.read_at).map(m=>write('portal_messages','PATCH',{read_at:new Date().toISOString()},m.id))).then(refresh).catch(openError);return true}
       if(op==='account-tab'){state.accountTab=arg;state.accountQuery='';render();return true}
       if(op==='account-new'){accountsForm();return true}
       if(op==='account-edit'){accountsForm(person(arg));return true}
@@ -372,14 +386,16 @@
     }
   });
   window.addEventListener('submit',async e=>{
-    const form=e.target;if(!['account-form','import-form','message-form','ai-form'].includes(form.id))return;
+    const form=e.target;if(!['account-form','import-form','message-form','ai-form','chat-form'].includes(form.id))return;
     e.preventDefault();const v=Object.fromEntries(new FormData(form));
     const button=document.querySelector('[form="'+form.id+'"]');if(button)button.disabled=true;
     try{
       if(form.id==='account-form')await saveAccount(form,v);
       if(form.id==='import-form')await saveImport(form,v);
       if(form.id==='message-form')await saveMessage(form,v);
+       if(form.id==='chat-form')await sendChat(form);
       if(form.id==='ai-form')await generate(form,v);
     }catch(error){openError(error);if(button)button.disabled=false}
   });
 })();
+

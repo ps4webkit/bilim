@@ -26,7 +26,7 @@ jobs:
           from pathlib import Path
           p = Path('build_student/android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
-          content = content.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          content = content.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application', 1)
           p.write_text(content)
           gradle = Path('build_student/android/app/build.gradle.kts')
           if gradle.exists():
@@ -55,3 +55,4 @@ jobs:
           name: bilimai-student-debug-apk
           path: build_student/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+

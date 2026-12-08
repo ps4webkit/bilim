@@ -12,6 +12,9 @@ dependencies:
   image_picker: ^1.2.4
   pdfrx: ^3.2.0
   youtube_player_flutter: ^11.0.0
+  file_picker: ^13.5.0
+  record: ^7.2.0
+  path_provider: ^2.1.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -19,3 +22,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/college-logo.webp
+
