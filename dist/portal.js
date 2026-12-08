@@ -222,7 +222,7 @@ function chatView(compact=false){
  ${m.is_announcement?'<strong>📣 Важное сообщение администрации</strong>':''}<p>${esc(m.body||'')}</p>
  ${m.file_path?btn('📎 '+esc(m.file_name||'Документ'),'message-file:'+m.id,'soft sm'):''}
  <small>${date(m.created_at)}${m.sender_id===me()?(m.read_at?' · Прочитано':' · Отправлено'):''}</small></div>`).join('')||'<p class="messenger-empty">Начните переписку с этим сотрудником.</p>'}</div>
- <form class="messenger-compose" id="chat-form" data-recipient="${esc(target.p.id)}"><textarea name="body" rows="2" maxlength="4000" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea><label class="messenger-attach" title="Прикрепить файл">📎<input type="file" name="file"></label><button class="btn primary" type="submit">Отправить</button></form>`:'<div class="messenger-empty">Выберите адресата.</div>'}</section></div>`;
+ <form class="messenger-compose" id="chat-form" data-recipient="${esc(target.p.id)}"><textarea name="body" rows="2" maxlength="4000" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea><label class="messenger-attach" title="Прикрепить файл">📎<input type="file" name="file"></label><button class="btn primary" type="button" data-action="chat-send">Отправить</button></form>`:'<div class="messenger-empty">Выберите адресата.</div>'}</section></div>`;
 }
 function chatWidget(){
  const unread=state.messages.filter(m=>m.recipient_id===me()&&!m.read_at).length;
@@ -253,7 +253,7 @@ async function sendChat(form){
         ${state.subjects.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} · ${esc(group(s.group_id)?.name||'')}</option>`).join('')}</select></label>
       <label>Текст сообщения<textarea name="body" maxlength="4000" placeholder="Напишите сообщение..."></textarea></label>
       <label>Документ (необязательно, до 10 МБ)<input type="file" name="file"></label></form>`,
-      btn('Отмена','close')+'<button class="btn primary" form="message-form">Отправить выбранным</button>');
+      btn('Отмена','close')+'<button class="btn primary" type="button" data-action="message-send">Отправить выбранным</button>');
   }
   async function saveMessage(form,v){
     const recipients=[...form.querySelectorAll('[name="recipient"]:checked')].map(x=>x.value);
@@ -344,12 +344,35 @@ async function sendChat(form){
   }
   setInterval(poll,30000);
 
+  async function submitMessageForm(form,kind){
+    if(!form||form.dataset.sending==='1')return;
+    const button=kind==='chat'?form.querySelector('[data-action="chat-send"]'):
+      document.querySelector('[data-action="message-send"]');
+    const label=button?.textContent;
+    form.dataset.sending='1';
+    form.querySelector('.chat-submit-error')?.remove();
+    if(button){button.disabled=true;button.textContent='Отправляем…'}
+    try{
+      if(kind==='chat')await sendChat(form);
+      else await saveMessage(form,Object.fromEntries(new FormData(form)));
+    }catch(error){
+      let alert=form.querySelector('.chat-submit-error');
+      if(!alert){alert=document.createElement('p');alert.className='cloud-alert chat-submit-error';form.prepend(alert)}
+      alert.textContent='Сообщение не отправлено: '+(error?.message||String(error));
+    }finally{
+      delete form.dataset.sending;
+      if(button?.isConnected){button.disabled=false;button.textContent=label}
+    }
+  }
+
   window.portalExt={
     view:key=>key==='admin'?adminView():key==='inbox'?inboxView():key==='structure'?structureView():null,
     chatWidget,videoEmbed,announcements,credentialsView,
-    perform(action){
+    perform(action,trigger){
       const [op,arg,id]=action.split(':');
       if(op==='ai'){aiForm();return true}
+      if(op==='chat-send'){submitMessageForm(trigger?.closest('form'),'chat');return true}
+      if(op==='message-send'){submitMessageForm(document.getElementById('message-form'),'message');return true}
       if(op==='chat-toggle'){state.chatOpen=!state.chatOpen;render();return true}if(op==='chat-to'){state.chatTo=arg;render();Promise.all(state.messages.filter(m=>m.sender_id===arg&&m.recipient_id===me()&&!m.read_at).map(m=>write('portal_messages','PATCH',{read_at:new Date().toISOString()},m.id))).then(refresh).catch(openError);return true}
       if(op==='account-tab'){state.accountTab=arg;state.accountQuery='';render();return true}
       if(op==='account-new'){accountsForm();return true}
@@ -389,21 +412,18 @@ async function sendChat(form){
   });
   window.addEventListener('submit',async e=>{
     const form=e.target;if(!['account-form','import-form','message-form','ai-form','chat-form'].includes(form.id))return;
-    e.preventDefault();const v=Object.fromEntries(new FormData(form));
+    e.preventDefault();
+    if(form.id==='chat-form'||form.id==='message-form'){
+      await submitMessageForm(form,form.id==='chat-form'?'chat':'message');return;
+    }
+    const v=Object.fromEntries(new FormData(form));
     const button=document.querySelector('[form="'+form.id+'"]');if(button)button.disabled=true;
     try{
       if(form.id==='account-form')await saveAccount(form,v);
       if(form.id==='import-form')await saveImport(form,v);
-      if(form.id==='message-form')await saveMessage(form,v);
-       if(form.id==='chat-form')await sendChat(form);
       if(form.id==='ai-form')await generate(form,v);
     }catch(error){
-      if(['chat-form','message-form'].includes(form.id)){
-        const message=error?.message||String(error);
-        let alert=form.querySelector('.chat-submit-error');
-        if(!alert){alert=document.createElement('p');alert.className='cloud-alert chat-submit-error';form.prepend(alert)}
-        alert.textContent='Сообщение не отправлено: '+message;
-      }else openError(error);
+      openError(error);
       if(button)button.disabled=false;
     }
   });
