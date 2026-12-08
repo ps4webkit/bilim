@@ -81,7 +81,8 @@ async function refresh(){if(!session)return;state.busy=true;render();try{
     rows('materials',{select:'id,title,body,source_url,file_path,section_id,created_by,created_at',order:'created_at.desc'}),
     rows('tasks',{select:'id,title,kind,instruction,items,status,due_at,section_id,created_at,created_by',order:'created_at.desc'}),
     rows('task_questions',{select:'id,task_id,position,prompt,options',order:'position.asc'}),
-     rows('task_answer_keys',{select:'question_id,correct_index,answer_json'}),
+     rows('task_answer_keys',{select:'question_id,correct_index,answer_json'})
+       .catch(e=>/column|schema cache/i.test(e.message)?rows('task_answer_keys',{select:'question_id,correct_index'}):Promise.reject(e)),
     rows('profiles',{select:'id,full_name,role,group_id,login_name,avatar_path',role:'eq.student'}),
     rows('submissions',{select:'id,task_id,student_id,answers,score,graded,started_at,submitted_at',order:'submitted_at.desc'})
   ]);
